@@ -82,7 +82,8 @@ CREATE TABLE IF NOT EXISTS joint_orders (
     first_source TEXT NOT NULL, second_source TEXT NOT NULL,
     shift TEXT, state TEXT NOT NULL CHECK (state IN ('waiting', 'open', 'called', 'uncalled')),
     terminal_op TEXT,
-    CHECK ((state = 'waiting') = (shift IS NULL)),
+    kind TEXT NOT NULL DEFAULT 'ordinary',
+    CHECK (kind = 'independent' OR (state = 'waiting') = (shift IS NULL)),
     CHECK ((state = 'called') = (terminal_op IS NOT NULL)),
     PRIMARY KEY (hall, joint_id),
     FOREIGN KEY (hall, shift) REFERENCES shifts(hall, shift),
@@ -108,7 +109,57 @@ CREATE TABLE IF NOT EXISTS signed_records (
     FOREIGN KEY (hall, op_id) REFERENCES record_requests(hall, op_id),
     FOREIGN KEY (hall, shift) REFERENCES shifts(hall, shift)
 );
+CREATE TABLE IF NOT EXISTS independent_orders (
+    hall TEXT NOT NULL, joint_id TEXT NOT NULL, seat TEXT NOT NULL, shift TEXT NOT NULL,
+    candidates TEXT NOT NULL, basis_policy TEXT NOT NULL CHECK (basis_policy IN ('fixed', 'at_call')),
+    exclusion_op TEXT,
+    PRIMARY KEY (hall, joint_id), UNIQUE (hall, shift),
+    FOREIGN KEY (hall, shift) REFERENCES shifts(hall, shift),
+    FOREIGN KEY (hall, exclusion_op) REFERENCES basis_exclusions(hall, op_id)
+);
+CREATE TABLE IF NOT EXISTS basis_exclusions (
+    hall TEXT NOT NULL, op_id TEXT NOT NULL, shift TEXT NOT NULL, prompt_id TEXT NOT NULL,
+    PRIMARY KEY (hall, op_id), UNIQUE (hall, shift),
+    FOREIGN KEY (hall, shift) REFERENCES shifts(hall, shift)
+);
 '''
+
+# joint_orders.kind 区分普通单与独立单；既有库重建该表以放宽 waiting/shift 检查。
+JOINT_KIND_MIGRATION = '''
+ALTER TABLE joint_orders ADD COLUMN kind TEXT NOT NULL DEFAULT 'ordinary'
+'''
+
+JOINT_TABLE_REBUILD = '''
+CREATE TABLE joint_orders_new (
+    hall TEXT NOT NULL, joint_id TEXT NOT NULL, seat TEXT NOT NULL,
+    first_source TEXT NOT NULL, second_source TEXT NOT NULL,
+    shift TEXT, state TEXT NOT NULL CHECK (state IN ('waiting', 'open', 'called', 'uncalled')),
+    terminal_op TEXT,
+    kind TEXT NOT NULL DEFAULT 'ordinary',
+    CHECK (kind = 'independent' OR (state = 'waiting') = (shift IS NULL)),
+    CHECK ((state = 'called') = (terminal_op IS NOT NULL)),
+    PRIMARY KEY (hall, joint_id),
+    FOREIGN KEY (hall, shift) REFERENCES shifts(hall, shift),
+    FOREIGN KEY (hall, terminal_op) REFERENCES call_receipts(hall, op_id)
+);
+INSERT INTO joint_orders_new(hall, joint_id, seat, first_source, second_source, shift,
+                             state, terminal_op, kind)
+SELECT hall, joint_id, seat, first_source, second_source, shift, state, terminal_op, kind
+FROM joint_orders;
+DROP TABLE joint_orders;
+ALTER TABLE joint_orders_new RENAME TO joint_orders;
+CREATE INDEX IF NOT EXISTS joint_by_shift ON joint_orders(hall, shift, joint_id);
+'''
+
+
+def _apply_migrations(db):
+    columns = {row['name'] for row in db.execute('PRAGMA table_info(joint_orders)')}
+    if 'kind' not in columns:
+        db.execute(JOINT_KIND_MIGRATION)
+    checks = '\n'.join(row['sql'] or '' for row in db.execute(
+        "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'joint_orders'"))
+    if "kind = 'independent'" not in checks:
+        db.executescript(JOINT_TABLE_REBUILD)
 
 
 def connect(path):
@@ -121,6 +172,13 @@ def connect(path):
 def install_schema(path):
     with closing(connect(path)) as db:
         db.executescript('BEGIN IMMEDIATE;\n' + SCHEMA + '\nCOMMIT;')
+        db.execute('BEGIN IMMEDIATE')
+        try:
+            _apply_migrations(db)
+            db.commit()
+        except BaseException:
+            db.rollback()
+            raise
 
 
 @contextmanager

@@ -14,6 +14,7 @@ from desk.accept import call
 from desk.storage import BusinessError, install_schema, nonempty, transaction
 from handover.cut import switch_shift
 from handover.roster import initialize_roster, read_current_shift
+from joint.independent import exclude_example
 from joint.opening import open_joint
 from joint.settle import settle_joint
 from record.issue import issue_record
@@ -43,7 +44,7 @@ ROUTES = {
     '/issue_card': issue_card, '/read_card': read_card, '/list_seat_cards': list_seat_cards,
     '/current_shift': _current_shift, '/call': call, '/open_joint': open_joint,
     '/settle_joint': settle_joint, '/report': _report, '/switch_shift': switch_shift,
-    '/issue_record': issue_record, '/lookup': lookup,
+    '/issue_record': issue_record, '/lookup': lookup, '/exclude_example': exclude_example,
 }
 RESULT_CODES = {'pending': 202, 'not_found': 404}
 

@@ -27,7 +27,8 @@ python3 -B check_project.py
 | `/list_seat_cards` | `seat` | 按卡号排列的可领清单 |
 | `/current_shift` | `{}` | 当前班号 |
 | `/call` | `seat`, `op_id`，另给 `text` 或 `joint_id` 之一 | 席端提交实叫或复领原结果 |
-| `/open_joint` | `seat`, `op_id`, `originals` | 两个不同的实际提示号同班且在当前班时开办，`op_id` 成为合读原号 |
+| `/open_joint` | `seat`, `op_id`，普通单给 `originals`，独立单给 `candidates` | 普通单：两个不同的实际提示号同班且在当前班时开办，`op_id` 成为合读原号。独立单：见 INDEPENDENT_BASES.md |
+| `/exclude_example` | `shift`, `op_id`, `prompt_id` | 独立单开办后、交班前排除一条候选所据的普通实叫，每班一次，字段见 INDEPENDENT_BASES.md |
 | `/settle_joint` | `joint_id` | 确定未叫，或复领已成立的实叫 |
 | `/report` | `resource`, `op_id` | 交付席端结果的原号，场记查实后核收。资源为 `call` 或 `joint` |
 | `/switch_shift` | `shift`, `op_id` | 正式交班并开下一班，返回 `old_shift` 和 `new_shift` |
